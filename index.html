@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+  <title>Eu quero você Laranjinha</title>
+  <meta property="og:title" content="Eu quero você Laranjinha" />
+  <meta property="og:description" content="Abre no navegador e toca na tela." />
+  <meta property="og:type" content="website" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%;
+      background: radial-gradient(circle at 50% 44%, #24190c 0%, #0d0a07 68%, #050404 100%);
+      overflow: hidden;
+      touch-action: manipulation;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: #ffe9c2;
+    }
+
+    canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+    }
+    #bgCanvas {
+      z-index: 1;
+      opacity: 0.36;
+      filter: saturate(0.88) contrast(1.08);
+    }
+    #c { z-index: 2; }
+
+    .dedication {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%) scale(1);
+      width: min(92vw, 640px);
+      padding: 0 14px;
+      font-size: clamp(16px, 4.6vw, 32px);
+      line-height: 1.25;
+      letter-spacing: 0.1em;
+      text-align: center;
+      pointer-events: none;
+      white-space: normal;
+      opacity: 0;
+      text-shadow:
+        0 0 14px rgba(255, 175, 45, 0.9),
+        0 0 34px rgba(255, 120, 15, 0.55);
+      z-index: 3;
+      will-change: transform, opacity;
+    }
+
+    .controls {
+      position: fixed;
+      left: 50%;
+      bottom: calc(max(16px, 3vh) + env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      z-index: 4;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid rgba(255, 196, 92, 0.48);
+      background: rgba(32, 22, 10, 0.78);
+      backdrop-filter: blur(8px);
+      color: #fff2d6;
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-family: inherit;
+      font-size: 13px;
+      letter-spacing: 0.05em;
+      cursor: pointer;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45), 0 0 16px rgba(255, 165, 30, 0.22);
+      transition: transform 0.15s ease, border-color 0.2s ease, background 0.2s ease;
+    }
+    .btn:active { transform: scale(0.96); }
+
+    .hud {
+      position: fixed;
+      left: max(12px, env(safe-area-inset-left));
+      top: calc(max(10px, env(safe-area-inset-top)));
+      color: rgba(255, 225, 175, 0.65);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      pointer-events: none;
+      z-index: 3;
+    }
+  </style>
+</head>
+<body>
+  <div class="hud" id="hud">sunflower.c · forming</div>
+  <div class="dedication" id="dedication">Eu quero você Laranjinha</div>
+  <canvas id="bgCanvas"></canvas>
+  <canvas id="c"></canvas>
+
+  <div class="controls">
+    <button class="btn" id="toggleBtn" type="button">Trocar para Coração</button>
+  </div>
+
+  <script>
+    // === RITMO DE FORMAÇÃO (DELAY DURANTE O CRESCIMENTO) ===
+    const DELAY_SEC  = 0.0;   // começa logo
+    const GROW_SEC   = 9.0;   // formação mais lenta da base até a flor final
+    const STEP_PAUSE = 0.28;  // desaceleração/pausa sutil entre etapas (caule -> folhas -> miolo -> pétalas)
+    const BG_PHOTO_SRC = './foto.jpg';
+
+    const bgCanvas = document.getElementById('bgCanvas');
+    const bgCtx = bgCanvas.getContext('2d');
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    const hud = document.getElementById('hud');
+    const dedication = document.getElementById('dedication');
+    const toggleBtn = document.getElementById('toggleBtn');
+
+    const tinyCanvas = document.createElement('canvas');
+    const tinyCtx = tinyCanvas.getContext('2d');
+    let bgImg = null;
+    let bgLoaded = false;
+
+    function drawPixelatedBg() {
+      const w = bgCanvas.width;
+      const h = bgCanvas.height;
+      bgCtx.clearRect(0, 0, w, h);
+      if (!bgLoaded || !bgImg) return;
+
+      const pixelSize = Math.max(12, Math.round(Math.min(w, h) / 42));
+      const tw = Math.max(1, Math.floor(w / pixelSize));
+      const th = Math.max(1, Math.floor(h / pixelSize));
+      tinyCanvas.width = tw;
+      tinyCanvas.height = th;
+
+      const imgRatio = bgImg.width / bgImg.height;
+      const scrRatio = w / h;
+      let sx = 0, sy = 0, sw = bgImg.width, sh = bgImg.height;
+      if (imgRatio > scrRatio) {
+        sw = bgImg.height * scrRatio;
+        sx = (bgImg.width - sw) * 0.5;
+      } else {
+        sh = bgImg.width / scrRatio;
+        sy = (bgImg.height - sh) * 0.5;
+      }
+
+      tinyCtx.imageSmoothingEnabled = true;
+      tinyCtx.clearRect(0, 0, tw, th);
+      tinyCtx.drawImage(bgImg, sx, sy, sw, sh, 0, 0, tw, th);
+
+      bgCtx.imageSmoothingEnabled = false;
+      bgCtx.drawImage(tinyCanvas, 0, 0, tw, th, 0, 0, w, h);
+
+      const grad = bgCtx.createRadialGradient(
+        w * 0.5, h * 0.45, Math.min(w, h) * 0.12,
+        w * 0.5, h * 0.5, Math.max(w, h) * 0.72
+      );
+      grad.addColorStop(0, 'rgba(13, 10, 7, 0.25)');
+      grad.addColorStop(1, 'rgba(5, 4, 4, 0.90)');
+      bgCtx.fillStyle = grad;
+      bgCtx.fillRect(0, 0, w, h);
+    }
+
+    function loadBgFromUrl(src) {
+      const img = new Image();
+      img.onload = () => {
+        bgImg = img;
+        bgLoaded = true;
+        drawPixelatedBg();
+      };
+      img.src = src;
+    }
+    loadBgFromUrl(BG_PHOTO_SRC);
+
+    let W = 0, H = 0, DPR = 1;
+    function resize() {
+      DPR = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth;
+      H = window.innerHeight;
+      canvas.width = Math.floor(W * DPR);
+      canvas.height = Math.floor(H * DPR);
+      bgCanvas.width = Math.floor(W * DPR);
+      bgCanvas.height = Math.floor(H * DPR);
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      drawPixelatedBg();
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    function mulberry32(a) {
+      return function() {
+        let t = a += 0x6D2B79F5;
+        t = Math.imul(t ^ t >>> 15, t | 1);
+        t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+      };
+    }
+    const rand = mulberry32(0x504E46);
+    const rr = (lo, hi) => lo + (hi - lo) * rand();
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const smoothstep = (e0, e1, x) => {
+      const t = clamp((x - e0) / (e1 - e0), 0, 1);
+      return t * t * (3 - 2 * t);
+    };
+
+    // Curva com "delays" entre estágios (caule -> folhas -> miolo -> pétalas)
+    function pacedGrowth(raw) {
+      const stops = [
+        [0.00, 0.24, 0.00, 0.20],
+        [0.24, 0.42, 0.24 + STEP_PAUSE * 0.25, 0.40],
+        [0.42, 0.58, 0.46 + STEP_PAUSE * 0.55, 0.62],
+        [0.58, 1.00, 0.72 + STEP_PAUSE * 0.90, 1.00]
+      ];
+      for (const [inA, inB, outA, outB] of stops) {
+        if (raw <= inB) {
+          const k = clamp((raw - inA) / Math.max(1e-4, inB - inA), 0, 1);
+          return outA + (outB - outA) * smoothstep(0, 1, k);
+        }
+      }
+      return 1;
+    }
+
+    const GLYPHS_SEED  = ['·', '*', 'o', '•', ':'];
+    const GLYPHS_PETAL = ['✦', '✿', '❀', '∗', '·', '☀'];
+    const GLYPHS_STEM  = ['|', '¦', '·', ':'];
+    const GLYPHS_LEAF  = ['/', '\\', '·', '*', 'v'];
+    const GLYPHS_HEART = ['♥', '✦', '·', '*', '+'];
+
+    function buildSunflower() {
+      const pts = [];
+      const golden = 2.39996323;
+      const headY = 0.36;
+
+      for (let i = 0; i < 300; i++) {
+        const u = i / 299;
+        const y = -1.78 + u * (headY + 1.78);
+        const bend = 0.12 * Math.sin(u * 2.8) + 0.025 * Math.cos(u * 6.5);
+        const rad = 0.06 - 0.015 * u;
+        const th = rr(0, Math.PI * 2);
+        const sh = 0.65 + 0.35 * rand();
+        pts.push({
+          x: bend + Math.cos(th) * rad, y, z: -0.05 + Math.sin(th) * rad,
+          r: Math.round(28 * sh), g: Math.round(185 * sh), b: Math.round(62 * sh),
+          stage: u * 0.24, phase: rr(0, Math.PI * 2), seed: rand(),
+          ch: GLYPHS_STEM[i % GLYPHS_STEM.length], size: 11, isStem: true
+        });
+      }
+
+      for (let l = 0; l < 2; l++) {
+        const side = l === 0 ? -1 : 1;
+        const baseY = l === 0 ? -0.96 : -0.62;
+        for (let i = 0; i < 280; i++) {
+          const t = rand();
+          const w = Math.sin(t * Math.PI) * 0.44;
+          const s = rr(-w, w);
+          const vein = 1 - clamp(Math.abs(s) / (w + 1e-4), 0, 1);
+          pts.push({
+            x: side * (0.08 + t * 0.8),
+            y: baseY + t * 0.44 - Math.abs(s) * 0.2 + Math.sin(t * 3.8) * 0.06,
+            z: s * 0.52 + (t - 0.5) * 0.16,
+            r: 34, g: Math.round((0.52 + 0.4 * vein) * 255), b: Math.round((0.2 + 0.1 * vein) * 255),
+            stage: 0.24 + t * 0.18, phase: rr(0, Math.PI * 2), seed: rand(),
+            ch: GLYPHS_LEAF[i % GLYPHS_LEAF.length], size: 11, isStem: true
+          });
+        }
+      }
+
+      const seedCount = 950;
+      for (let i = 0; i < seedCount; i++) {
+        const f = i / (seedCount - 1);
+        const rad = 0.42 * Math.sqrt(f);
+        const th = i * golden;
+        const dome = Math.cos(f * Math.PI * 0.48) * 0.14;
+        const shade = 0.55 + 0.45 * (1 - f);
+        pts.push({
+          x: Math.cos(th) * rad + rr(-0.01, 0.01),
+          y: headY + Math.sin(th) * rad * 0.92 + dome * 0.35,
+          z: dome + rr(-0.015, 0.015),
+          r: Math.round((110 + 95 * (1 - f)) * shade),
+          g: Math.round((62 + 52 * (1 - f)) * shade),
+          b: Math.round(18 * shade),
+          stage: 0.42 + f * 0.16, phase: rr(0, Math.PI * 2), seed: rand(),
+          ch: GLYPHS_SEED[i % GLYPHS_SEED.length], size: 10 + Math.round((1 - f) * 3), isStem: false
+        });
+      }
+
+      const layers = [
+        { count: 24, len: 0.56, tilt: 0.22, stageStart: 0.55, stageSpan: 0.22 },
+        { count: 32, len: 0.68, tilt: 0.36, stageStart: 0.72, stageSpan: 0.28 }
+      ];
+      for (const layer of layers) {
+        for (let p = 0; p < layer.count; p++) {
+          const pf = p / layer.count;
+          const baseAngle = p * golden * 0.55 + layer.tilt;
+          const samples = 22;
+          for (let s = 0; s < samples; s++) {
+            const u = s / (samples - 1);
+            const width = Math.sin(u * Math.PI) * 0.11;
+            const side = rr(-width, width);
+            const rDist = 0.37 + u * layer.len;
+            const curl = Math.pow(u, 1.7) * 0.18;
+            const th = baseAngle + side * 1.4;
+            const warm = clamp(0.65 + 0.35 * (1 - u), 0, 1);
+            pts.push({
+              x: Math.cos(th) * rDist + rr(-0.012, 0.012),
+              y: headY + Math.sin(th) * rDist * 0.94 + Math.sin(u * Math.PI) * 0.08,
+              z: curl + rr(-0.015, 0.015),
+              r: 255, g: Math.round((150 + 95 * warm) * (0.85 + 0.15 * Math.sin(u * Math.PI))), b: Math.round(12 + 38 * u),
+              stage: layer.stageStart + pf * layer.stageSpan, phase: rr(0, Math.PI * 2), seed: rand(),
+              ch: GLYPHS_PETAL[(p + s) % GLYPHS_PETAL.length], size: 11 + Math.round(u * 4), isStem: false
+            });
+          }
+        }
+      }
+      return pts;
+    }
+
+    function buildHeart() {
+      const pts = [];
+      const count = 4656;
+      for (let i = 0; i < count; i++) {
+        const u = rr(0, Math.PI * 2);
+        const t = rr(-1, 1);
+        const shell = Math.pow(rand(), 0.28);
+        const hx = 16 * Math.pow(Math.sin(u), 3);
+        const hy = 13 * Math.cos(u) - 5 * Math.cos(2 * u) - 2 * Math.cos(3 * u) - Math.cos(4 * u);
+        const thick = (1 - t * t * 0.52) * shell;
+        pts.push({
+          x: (hx * thick) / 16.5, y: (hy * thick) / 16.5 - 0.16, z: (t * 7.2 * shell) / 16.5,
+          r: Math.round(clamp(0.9 + 0.1 * Math.cos(u), 0, 1) * 255),
+          g: Math.round(clamp(0.18 + 0.22 * (1 - shell), 0, 1) * 255),
+          b: Math.round(clamp(0.22 + 0.25 * Math.sin(t * 2), 0, 1) * 255),
+          stage: (i / count) * 0.65, phase: rr(0, Math.PI * 2), seed: rand(),
+          ch: GLYPHS_HEART[i % GLYPHS_HEART.length], size: 11 + (i % 4), isStem: false
+        });
+      }
+      return pts;
+    }
+
+    const sunflowerPts = buildSunflower();
+    const heartPts = buildHeart();
+    const TOTAL = Math.max(sunflowerPts.length, heartPts.length);
+
+    const particles = Array.from({ length: TOTAL }, (_, i) => {
+      const a = sunflowerPts[i % sunflowerPts.length];
+      return { x: a.x, y: a.y, z: a.z };
+    });
+
+    let mode = 'sunflower';
+    const startTime = performance.now();
+    let lastNow = startTime;
+
+    toggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      mode = mode === 'sunflower' ? 'heart' : 'sunflower';
+      toggleBtn.textContent = mode === 'sunflower' ? 'Trocar para Coração' : 'Trocar para Girassol';
+    });
+
+    function frame(now) {
+      const dt = Math.min((now - lastNow) / 1000, 0.05);
+      lastNow = now;
+      const elapsed = (now - startTime) / 1000;
+      const activeElapsed = Math.max(0, elapsed - DELAY_SEC);
+      const t = activeElapsed * 1.1;
+
+      const rawGrowth = clamp(activeElapsed / GROW_SEC, 0, 1);
+      const growth = pacedGrowth(rawGrowth);
+      const pulseWave = 0.5 + 0.5 * Math.sin(t * 2.4);
+      const breath = 1 + 0.045 * Math.sin(t * 2.4);
+      const sway = mode === 'sunflower' ? 0.07 * Math.sin(t * 1.1) : 0;
+      const yaw = (mode === 'sunflower' ? 0.25 : 0.0) + 0.35 * Math.sin(t * 0.5);
+      const pitch = mode === 'sunflower' ? -0.18 : -0.08;
+
+      ctx.clearRect(0, 0, W, H);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      const cp = Math.cos(pitch), sp = Math.sin(pitch);
+      const isPortrait = H > W;
+      const scale = Math.min(W, H) * (mode === 'sunflower' ? (isPortrait ? 0.78 : 0.86) : 0.92);
+      const cx = W * 0.5;
+      const cyScreen = H * (mode === 'sunflower' ? 0.6 : 0.55);
+
+      const targetList = mode === 'sunflower' ? sunflowerPts : heartPts;
+      const projected = [];
+
+      const flowerCenterY = cyScreen - 0.36 * 0.26 * scale;
+      const reveal = smoothstep(0.18, 0.85, growth);
+      for (let wIdx = 0; wIdx < 3; wIdx++) {
+        const phase = (activeElapsed * 0.55 + wIdx / 3) % 1;
+        const radius = (0.14 + phase * 0.72) * Math.min(W, H) * 0.48;
+        const alpha = (1 - phase) * 0.22 * reveal;
+        ctx.beginPath();
+        ctx.arc(cx, flowerCenterY, radius, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(255, 195, 70, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+
+      for (let i = 0; i < TOTAL; i++) {
+        const target = targetList[i % targetList.length];
+        const lg = mode === 'sunflower'
+          ? smoothstep(target.stage - 0.10, target.stage + 0.06, growth)
+          : clamp(growth * 1.3, 0, 1);
+        if (lg <= 0.001) continue;
+
+        const st = particles[i];
+        let tx = target.x * breath * lg;
+        let ty = target.y * breath * lg;
+        let tz = target.z * breath * lg;
+        if (target.isStem) tx += sway * (target.y + 1.7) * 0.22;
+
+        st.x += (tx - st.x) * Math.min(1, dt * 5.2);
+        st.y += (ty - st.y) * Math.min(1, dt * 5.2);
+        st.z += (tz - st.z) * Math.min(1, dt * 5.2);
+
+        const rx = cy * st.x + sy * st.z;
+        let rz = -sy * st.x + cy * st.z;
+        const ry = cp * st.y - sp * rz;
+        rz = sp * st.y + cp * rz;
+
+        const invZ = 1 / (3.6 - rz);
+        if (invZ <= 0) continue;
+
+        projected.push({
+          sx: cx + rx * invZ * scale,
+          sy: cyScreen - ry * invZ * scale,
+          rz, target, lg
+        });
+      }
+
+      projected.sort((a, b) => a.rz - b.rz);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      for (const item of projected) {
+        const { sx, sy, target, lg } = item;
+        const alpha = clamp((0.48 + 0.52 * lg) * (0.72 + 0.28 * (item.rz + 1.2) / 2.4), 0.16, 0.96);
+        ctx.font = `${target.size}px ui-monospace, monospace`;
+        ctx.fillStyle = `rgba(${target.r},${target.g},${target.b},${alpha.toFixed(2)})`;
+        ctx.fillText(target.ch, sx, sy);
+      }
+
+      ctx.restore();
+
+      const textScale = 0.92 + 0.16 * pulseWave;
+      const textYOffset = -pulseWave * 18;
+      dedication.style.transform = `translate(-50%, calc(-50% + ${textYOffset.toFixed(1)}px)) scale(${textScale.toFixed(3)})`;
+      dedication.style.opacity = ((0.62 + 0.34 * pulseWave) * reveal).toFixed(2);
+
+      const label = mode === 'sunflower' ? 'sunflower.c' : 'heart.c';
+      const state = rawGrowth < 1 ? `forming ${Math.round(growth * 100)}%` : 'bloom';
+      hud.textContent = `${label} · ${state}`;
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
